@@ -1,0 +1,272 @@
+{
+  "hardware": "MTT S5000, card C",
+  "stack": "normal02, replacement T09 patch and overlay",
+  "scope": "Fresh interpreters per suite, DP_DEVICE_PROVIDER=musa, DP_INTERFACE_PREC=low, torch 2.9.0, one device, one rank",
+  "lifecycle": {
+    "tests": [
+      "test_abandoned_owner",
+      "test_cleanup_drains_other_tickets_after_an_error",
+      "test_clone_and_event_failures_release_tickets",
+      "test_default_and_device_errors",
+      "test_full_queue_never_draws_a_third_batch",
+      "test_pressure_and_metadata",
+      "test_trainer_finally"
+    ],
+    "passed": 7,
+    "method": "Real cache, queues, transfers and GPU events. Fault injection for clone, record, consumption and completion. Actual Trainer.run with controlled parent loop and precompile exceptions."
+  },
+  "micro": {
+    "warmup_per_arm": 8,
+    "calls_per_arm": 80,
+    "rounds": 2,
+    "statistic": "median of four synchronized arm means",
+    "resident": {
+      "arms": [
+        [
+          "native",
+          0.42128643835894763
+        ],
+        [
+          "cache",
+          0.3095341002335772
+        ],
+        [
+          "cache",
+          0.31135323661146685
+        ],
+        [
+          "native",
+          0.43045146303484216
+        ],
+        [
+          "native",
+          0.37130509881535545
+        ],
+        [
+          "cache",
+          0.30925560131436214
+        ],
+        [
+          "cache",
+          0.30697485053678975
+        ],
+        [
+          "native",
+          0.36591871175915003
+        ]
+      ],
+      "ratio": 1.2808738335359946,
+      "reference_ms": 0.39629576858715154,
+      "candidate_ms": 0.30939485077396967,
+      "atoms": 1024
+    },
+    "prefetch": {
+      "arms": [
+        [
+          "sync",
+          0.4267522002919577
+        ],
+        [
+          "async",
+          1.0699682752601802
+        ],
+        [
+          "async",
+          1.0295952248270623
+        ],
+        [
+          "sync",
+          0.42444981227163225
+        ],
+        [
+          "sync",
+          0.42187406215816736
+        ],
+        [
+          "async",
+          1.0137174118426628
+        ],
+        [
+          "async",
+          1.052332688414026
+        ],
+        [
+          "sync",
+          0.5357435118639842
+        ]
+      ],
+      "ratio": 0.4088527787873606,
+      "reference_ms": 0.425601006281795,
+      "candidate_ms": 1.0409639566205442,
+      "atoms": 1024
+    },
+    "counters": {
+      "hits": 350,
+      "misses": 10,
+      "evictions": 1,
+      "refused": 2
+    },
+    "pool": {
+      "bytes": 0,
+      "peak_bytes": 524288,
+      "external_bytes": 0,
+      "slots": 0,
+      "busy": 0,
+      "hits": 0,
+      "refusals": 0,
+      "evictions": 0,
+      "pressure": false
+    }
+  },
+  "control": {
+    "stack": "normal02",
+    "description": "Original control trainer.py transfer harness, 16 independent steps per arm, first four excluded for timing, arithmetic means of two arms each",
+    "prior_E_input_match": true,
+    "results": {
+      "feature": "transfer",
+      "passed": true,
+      "ratio": 1.0270643937118515,
+      "native": 12554.448656609513,
+      "enabled": 12894.227197887218,
+      "arms": [
+        {
+          "label": "A0",
+          "ms": 64.84285123102988,
+          "atoms_s": 15792.026114822898,
+          "wall": 19.682760065072216,
+          "loss_delta": 0.0,
+          "model_delta": 0.0,
+          "n": 36,
+          "passed": true,
+          "opt_delta": 0.0,
+          "cache_hits": 0
+        },
+        {
+          "label": "B1",
+          "ms": 62.16686907767629,
+          "atoms_s": 16471.79623475218,
+          "wall": 2.1275688369059935,
+          "loss_delta": 8.197579290936119e-06,
+          "model_delta": 1.4901161193847656e-08,
+          "n": 36,
+          "passed": true,
+          "opt_delta": 0.00048828125,
+          "cache_hits": 0
+        },
+        {
+          "label": "B2",
+          "ms": 96.66389825482231,
+          "atoms_s": 10593.406830133868,
+          "wall": 2.421173637965694,
+          "loss_delta": 5.323998152562126e-06,
+          "model_delta": 1.4901161193847656e-08,
+          "n": 36,
+          "passed": true,
+          "opt_delta": 0.0008544921875,
+          "cache_hits": 0
+        },
+        {
+          "label": "A3",
+          "ms": 98.28657452211094,
+          "atoms_s": 10418.513464111387,
+          "wall": 2.488188676070422,
+          "loss_delta": 3.95336985548056e-06,
+          "model_delta": 1.4901161193847656e-08,
+          "n": 36,
+          "passed": true,
+          "opt_delta": 0.0009765625,
+          "cache_hits": 0
+        }
+      ],
+      "matched_batches": true,
+      "input_sha256": "ec94fa610b2a59680fc704961ee903020dfd41e305e30e9237d6778ecaad3aee",
+      "actual_shape": [
+        8,
+        384
+      ],
+      "frames": 8,
+      "atoms": 128,
+      "warmup": 4,
+      "steps": 16
+    },
+    "prior_E": {
+      "feature": "transfer",
+      "passed": true,
+      "ratio": 1.0211346722800891,
+      "native": 14909.725342911057,
+      "enabled": 15224.837501819624,
+      "arms": [
+        {
+          "label": "A0",
+          "ms": 68.31654106887679,
+          "atoms_s": 14989.04926945295,
+          "wall": 18.779762136749923,
+          "loss_delta": 0.0,
+          "model_delta": 0.0,
+          "n": 36,
+          "passed": true,
+          "opt_delta": 0.0,
+          "cache_hits": 0
+        },
+        {
+          "label": "B1",
+          "ms": 67.4425238588204,
+          "atoms_s": 15183.29892492713,
+          "wall": 2.1939526796340942,
+          "loss_delta": 4.204112883599009e-06,
+          "model_delta": 1.4901161193847656e-08,
+          "n": 36,
+          "passed": true,
+          "opt_delta": 0.0008544921875,
+          "cache_hits": 0
+        },
+        {
+          "label": "B2",
+          "ms": 67.07451120018959,
+          "atoms_s": 15266.60398528712,
+          "wall": 2.1857632622122765,
+          "loss_delta": 3.938075337828195e-06,
+          "model_delta": 1.4901161193847656e-08,
+          "n": 36,
+          "passed": true,
+          "opt_delta": 0.00048828125,
+          "cache_hits": 0
+        },
+        {
+          "label": "A3",
+          "ms": 69.04346744219463,
+          "atoms_s": 14831.236580887615,
+          "wall": 2.206116097047925,
+          "loss_delta": 5.8665526694312575e-06,
+          "model_delta": 1.4901161193847656e-08,
+          "n": 36,
+          "passed": true,
+          "opt_delta": 0.0009765625,
+          "cache_hits": 0
+        }
+      ],
+      "matched_batches": true,
+      "input_sha256": "ec94fa610b2a59680fc704961ee903020dfd41e305e30e9237d6778ecaad3aee",
+      "actual_shape": [
+        8,
+        384
+      ],
+      "frames": 8,
+      "atoms": 128,
+      "warmup": 4,
+      "steps": 16
+    },
+    "baseline_commit": "31af9dc",
+    "thresholds": {
+      "rtol": 0.0003,
+      "atol": 3e-05
+    }
+  },
+  "sha256": {
+    "tree/deepmd/pt_expt/train/training.py": "35838674dba24bcacd7fced39e1cfb7f8d060c10c034e73a0372c565d403af17",
+    "tree/deepmd/pt_expt/train/batch_transfer.py": "30b0ae2fe465ea9cef0f589fbfcc867a4808556c3d9d5baa5a784faa3a08c2cd",
+    "transfer_lifecycle.py": "9d435d94daa67e5c0acd3d3d2f1adef2883f1d924107cde1cfb5afeb42d45b64",
+    "transfer_abba.py": "3cb95805c573336f381cf63c44e9a864e0485a87fe24e8a399af74c00cd9bee3",
+    "patches/transfer.patch": "b573bd1549b4a4bdde201cca15401ea54e9ec023f80379f7817be8dfccd2dd8b"
+  }
+}

@@ -36,3 +36,24 @@
          self.nonfinite_grad_guard.raise_if_nonfinite(self.wrapper.named_parameters)
          ckpt_path = self.ckpt_store.path_for(step)
          self._save_checkpoint_to_path(ckpt_path, step=step)
+@@ -3396,14 +3410,18 @@
+     def run(self) -> None:
+         """Run pt_expt training through the backend-independent trainer loop."""
+         log.info("Start to train %d steps.", self.num_steps)
+-        self._precompile_outside_collectives()
+         try:
++            self._precompile_outside_collectives()
+             super().run(self.training_tasks)
+             if self.change_bias_after_training and self.num_steps > self.start_step:
+                 self._change_bias_after_training()
+                 if self.rank_context.is_chief:
+                     self.save_checkpoint(self.num_steps)
+         finally:
+-            self._close_data_systems()
++            try:
++                if getattr(self, "_batch_transfer", None) is not None:
++                    self._batch_transfer.clear()
++            finally:
++                self._close_data_systems()
+         if self.rank_context.is_chief:
+             log.info(f"Trained model has been saved to: {self.save_ckpt}")
