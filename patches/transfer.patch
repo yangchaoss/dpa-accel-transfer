@@ -1,0 +1,38 @@
+--- a/deepmd/pt_expt/train/training.py
++++ b/deepmd/pt_expt/train/training.py
+@@ -2065,7 +2065,13 @@
+         if training_params.get("acceleration"):
+             from deepmd.pt_expt.accelerator import configure_model
+ 
++            from deepmd.pt_expt.train.batch_transfer import create_transfer
++
++            self._batch_transfer = create_transfer(
++                training_params["acceleration"], DEVICE, GLOBAL_PT_FLOAT_PRECISION
++            )
+             for key, module in self.models.items():
++                module._accelerator_transfer_features = ("preload_gpu",)
+                 configure_model(module, training_params["acceleration"], task=key)
+         self._configure_batch_layout(training_data, validation_data)
+ 
+@@ -2843,6 +2849,12 @@
+             ):
+                 input_dict.pop(opt_key)
+ 
++        transfer = getattr(self, "_batch_transfer", None)
++        if transfer is not None:
++            if is_train:
++                return transfer.get((input_dict, label_dict))
++            transfer.clear()
++
+         # Convert numpy values to torch tensors.
+         for dd in (input_dict, label_dict):
+             for key, val in dd.items():
+@@ -3158,6 +3170,8 @@
+     def save_checkpoint(self, step: int) -> None:
+         # Abort before writing if any gradient norm since the previous
+         # checkpoint was non-finite, so a diverged interval is not persisted.
++        if getattr(self, "_batch_transfer", None) is not None:
++            self._batch_transfer.clear()
+         self.nonfinite_grad_guard.raise_if_nonfinite(self.wrapper.named_parameters)
+         ckpt_path = self.ckpt_store.path_for(step)
+         self._save_checkpoint_to_path(ckpt_path, step=step)
