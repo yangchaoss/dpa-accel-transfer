@@ -17,6 +17,7 @@ def make_pool(sizes, batch, *, offset=0, copies=1):
     d.dirs = list(range(len(sizes)))
     d.modifier = None
     d.pbc = False
+    d.shuffle_test = True
     d.data_dict = {}
     d.set_count = d.iterator = 0
 

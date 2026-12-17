@@ -14,6 +14,17 @@
          self.reset_get_batch()
 
      def reset_get_batch(self) -> None:
+@@ -816,7 +821,9 @@
+                     [test_set[kk] for test_set in test_sets], axis=0
+                 )
+         if shuffle_test:
+-            self.test_set, _ = self._shuffle_data(self.test_set)
++            self.test_set, order = self._shuffle_data(self.test_set)
++            if hasattr(self, "_checkpoint_test_order"):
++                self._checkpoint_test_order = order
+
+     def _shuffle_data(self, data: dict[str, Any]) -> dict[str, Any]:
+         ret = {}
 --- a/deepmd/utils/argcheck.py
 +++ b/deepmd/utils/argcheck.py
 @@ -6533,6 +6533,17 @@
@@ -53,10 +64,10 @@
                      # Optimizer and EMA state describe the weights of the run
                      # they were saved by; a finetune starts a new run and keeps
                      # neither.
-@@ -2525,6 +2528,13 @@
-                 log.info("torch.compile options: %s", compile_opts)
-             self._compile_model(compile_opts)
-
+@@ -2549,6 +2552,13 @@
+             validating_params=validating_params,
+             validation_data=self.validation_data if not self.multi_task else None,
+         )
 +        self.sampler_checkpoint = None
 +        if training_params.get("checkpoint_sampler", False):
 +            from deepmd.pt_expt.train.sampler_checkpoint import SamplerCheckpoint
@@ -64,9 +75,9 @@
 +            self.sampler_checkpoint = SamplerCheckpoint.for_trainer(
 +                self, training_params, sampler_state
 +            )
-         self.training_tasks = self._make_training_tasks()
-         super().__init__(
-             TrainerConfig.from_training_params(
+
+         if is_node_main_process(self.rank):
+             log_parameter_counts(
 @@ -3257,6 +3267,9 @@
          if self.rank != 0:
              return

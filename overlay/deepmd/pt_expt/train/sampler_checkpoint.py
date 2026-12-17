@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 from collections import defaultdict, deque
+from copy import copy
 
 import numpy as np
 
@@ -117,13 +118,25 @@ class SamplerCheckpoint:
             policy,
             state,
             int(t.start_step),
+            schedule=[
+                [v.start_step, v.validation_freq]
+                for v in (
+                    getattr(t, "full_validator", None),
+                    getattr(t, "ema_full_validator", None),
+                )
+                if v is not None and v.enabled
+            ],
         )
 
-    def __init__(self, train, valid, generator, policy, state=None, step=0):
+    def __init__(
+        self, train, valid, generator, policy, state=None, step=0, *, schedule=None
+    ):
         self.generator = generator
         self.publisher = None
         self.readers = []
         self.layout = []
+        self.validation = []
+        self.schedule = schedule or []
         active = []
         if step and state is None:
             raise ValueError("missing saved sampler")
@@ -173,6 +186,8 @@ class SamplerCheckpoint:
                         ):
                             idx = _permutation(raw, reader.batch_set)
                     self.readers.append((reader, int(batch_size), sizes))
+                    if pool is valid:
+                        self.validation.append((reader, sum(sizes)))
                     systems.append([int(batch_size), bool(reader.pbc), sizes, content])
                     active.append(idx)
                 self.layout.append(
@@ -186,6 +201,13 @@ class SamplerCheckpoint:
             else:
                 for (r, _, _), order in zip(self.readers, active, strict=True):
                     r._checkpoint_order = order
+                for reader, _ in self.validation:
+                    order = None
+                    if reader.shuffle_test and hasattr(reader, "test_set"):
+                        raw = copy(reader)
+                        raw._load_test_set(False)
+                        order = _permutation(raw.test_set, reader.test_set)
+                    reader._checkpoint_test_order = order
                 generator.set_state(rng_before)
         except Exception:
             generator.set_state(rng_before)
@@ -212,13 +234,60 @@ class SamplerCheckpoint:
             if pos > max(batch, n) or len(ids) != n or sorted(ids) != list(range(n)):
                 raise ValueError("invalid reader position or permutation")
 
+    def _test_orders(self):
+        # None means the first get_test() still has to consume its normal RNG draw.
+        orders = []
+        for reader, _ in self.validation:
+            order = None
+            if hasattr(reader, "test_set"):
+                order = (
+                    reader._checkpoint_test_order.tolist()
+                    if reader.shuffle_test
+                    else []
+                )
+            orders.append([bool(reader.shuffle_test), order])
+        return orders
+
+    def _load_tests(self, orders):
+        if type(orders) is not list or len(orders) != len(self.validation):
+            raise ValueError("invalid validation reader count")
+        pending = []
+        for (reader, n), row in zip(self.validation, orders, strict=True):
+            if (
+                type(row) is not list
+                or len(row) != 2
+                or row[0] is not bool(reader.shuffle_test)
+            ):
+                raise ValueError("incompatible validation shuffle policy")
+            ids = row[1]
+            data = order = None
+            if ids is not None:
+                if (
+                    type(ids) is not list
+                    or any(type(i) is not int for i in ids)
+                    or sorted(ids) != (list(range(n)) if reader.shuffle_test else [])
+                ):
+                    raise ValueError("invalid validation permutation")
+                # Stage the merged test set without drawing or mutating a live reader.
+                temp = copy(reader)
+                temp._load_test_set(False)
+                data = temp.test_set
+                if ids:
+                    order = np.asarray(ids, dtype=np.int64)
+                    for k in _fields(data):
+                        data[k] = data[k][order]
+            pending.append((reader, data, order))
+        return pending
+
     def encode(self, step, rng, readers):
         if type(step) is not int or step < 0:
             raise ValueError("invalid sampler step")
         self._validate(readers)
         _decode(rng)
         body = {
-            "version": 1,
+            "version": 2,
+            "validation": self._test_orders(),
+            "schedule": [row.copy() for row in self.schedule],
             "step": step,
             "dataset": self.signature,
             "random": rng,
@@ -242,13 +311,41 @@ class SamplerCheckpoint:
         return self.encode(step, random_state(self.generator), rows)
 
     def _restore(self, state, step):
+        if not isinstance(state, dict):
+            raise TypeError("invalid sampler checkpoint")
+        body = dict(state)
+        digest = body.pop("digest", None)
+        version = body.get("version")
+        keys = {"version", "step", "dataset", "random", "readers"}
+        if version == 2:
+            keys.update(("validation", "schedule"))
         if (
-            state.get("version") != 1
-            or state.get("step") != step
-            or state.get("dataset") != self.signature
-            or state != self.encode(step, state["random"], state["readers"])
+            type(version) is not int
+            or version not in (1, 2)
+            or body.keys() != keys
+            or type(body["step"]) is not int
+            or body["step"] < 0
+            or body["step"] != step
+            or body["dataset"] != self.signature
+            or _digest(body) != digest
         ):
             raise ValueError("incompatible or corrupt sampler checkpoint")
+        self._validate(body["readers"])
+        rng = _decode(body["random"])
+        if version == 1:
+            # A v1 checkpoint has no record of an already shuffled full test set.
+            if any(step >= (start or freq) for start, freq in self.schedule) and any(
+                r.shuffle_test for r, _ in self.validation
+            ):
+                raise ValueError(
+                    "v1 sampler lacks the shuffled validation order; restart from before full validation or disable checkpoint_sampler"
+                )
+            orders = [[bool(r.shuffle_test), None] for r, _ in self.validation]
+        else:
+            if body["schedule"] != self.schedule:
+                raise ValueError("incompatible full validation schedule")
+            orders = body["validation"]
+        tests = self._load_tests(orders)
         pending = []
         for (r, _, sizes), (count, pos, ids) in zip(
             self.readers, state["readers"], strict=True
@@ -261,10 +358,16 @@ class SamplerCheckpoint:
                     data[k] = data[k][order]
             pending.append((r, count, pos, data, order))
         # All files and permutations must pass before touching any live reader.
-        self.generator.set_state(_decode(state["random"]))
+        self.generator.set_state(rng)
         for r, count, pos, data, order in pending:
             r.set_count, r.iterator, r._checkpoint_order = count, pos, order
             if data is not None:
                 r.batch_set = data
             elif hasattr(r, "batch_set"):
                 del r.batch_set
+        for r, data, order in tests:
+            r._checkpoint_test_order = order
+            if data is not None:
+                r.test_set = data
+            elif hasattr(r, "test_set"):
+                del r.test_set
