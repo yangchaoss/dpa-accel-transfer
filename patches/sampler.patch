@@ -1,0 +1,79 @@
+--- a/deepmd/utils/data.py
++++ b/deepmd/utils/data.py
+@@ -794,7 +794,12 @@
+             self.batch_set = self._load_set(set_name)
+             if self.modifier is not None:
+                 self.modifier.modify_data(self.batch_set, self)
+-        self.batch_set, _ = self._shuffle_data(self.batch_set)
++        self.batch_set, order = self._shuffle_data(self.batch_set)
++        if hasattr(self, "_checkpoint_order"):
++            previous = self._checkpoint_order
++            if previous is not None and self.get_numb_set() == 1:
++                order = previous[order]
++            self._checkpoint_order = order
+         self.reset_get_batch()
+
+     def reset_get_batch(self) -> None:
+--- a/deepmd/utils/argcheck.py
++++ b/deepmd/utils/argcheck.py
+@@ -6533,6 +6533,17 @@
+         Argument("disp_freq", int, optional=True, default=1000, doc=doc_disp_freq),
+         Argument("save_freq", int, optional=True, default=1000, doc=doc_save_freq),
+         Argument(
++            "checkpoint_sampler",
++            bool,
++            optional=True,
++            default=False,
++            doc=(
++                "Save and restore the single-task pt_expt NPY sampler at optimizer "
++                "checkpoints. Requires synchronous readers, unchanged data and "
++                "sampling settings, and a compatible checkpoint on restart."
++            ),
++        ),
++        Argument(
+             "save_dir",
+             [str, None],
+             optional=True,
+--- a/deepmd/pt_expt/train/training.py
++++ b/deepmd/pt_expt/train/training.py
+@@ -1916,6 +1916,7 @@
+         # Iteration config
+         self.disp_file = training_params.get("disp_file", "lcurve.out")
+         self.disp_freq = training_params.get("disp_freq", 1000)
++        sampler_state = None
+         self.save_ckpt = training_params.get("save_ckpt", "model.ckpt")
+         self.save_freq = training_params.get("save_freq", 1000)
+         self.enable_ema = bool(training_params.get("enable_ema", False))
+@@ -2211,6 +2212,8 @@
+                     resume_model, map_location=DEVICE, weights_only=True
+                 )
+                 if "model" in state_dict:
++                    if self.restart_training:
++                        sampler_state = state_dict.get("sampler")
+                     # Optimizer and EMA state describe the weights of the run
+                     # they were saved by; a finetune starts a new run and keeps
+                     # neither.
+@@ -2525,6 +2528,13 @@
+                 log.info("torch.compile options: %s", compile_opts)
+             self._compile_model(compile_opts)
+
++        self.sampler_checkpoint = None
++        if training_params.get("checkpoint_sampler", False):
++            from deepmd.pt_expt.train.sampler_checkpoint import SamplerCheckpoint
++
++            self.sampler_checkpoint = SamplerCheckpoint.for_trainer(
++                self, training_params, sampler_state
++            )
+         self.training_tasks = self._make_training_tasks()
+         super().__init__(
+             TrainerConfig.from_training_params(
+@@ -3257,6 +3267,9 @@
+         if self.rank != 0:
+             return
+         state: dict[str, Any] = {"model": model_state}
++        sampler = getattr(self, "sampler_checkpoint", None)
++        if sampler is not None and optim_state is not None:
++            state["sampler"] = sampler.snapshot(step)
+         if optim_state is not None:
+             state["optimizer"] = optim_state
+         if include_ema_state and self.model_ema is not None:
